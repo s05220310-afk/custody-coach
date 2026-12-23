@@ -1,4 +1,4 @@
-const SUPABASE_URL = 'https://owqeswzxmbmjxhjllbyw.supabase.co/rest/v1/';
+const SUPABASE_URL = 'https://owqeswzxmbmjxhjllbyw.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_eo6bNIs7paRabEY92sPh3g_Ao1RCDOs';
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
