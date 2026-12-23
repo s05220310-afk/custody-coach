@@ -1,5 +1,48 @@
 <!DOCTYPE html>
-<html>
-<head><meta charset="utf-8"><title>Custody Coach</title></head>
-<body><h1>Custody Coach</h1><p>Coming soon.</p></body>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Custody Coach</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div id="auth" class="hidden">
+  <h1>Custody Coach</h1>
+  <p>Log in or create your account.</p>
+  <input id="email" type="email" placeholder="Email" autocomplete="email">
+  <input id="password" type="password" placeholder="Password (6+ characters)" autocomplete="current-password">
+  <button id="loginBtn" class="btn">Log in</button>
+  <button id="signupBtn" class="btn alt">Create account</button>
+  <div id="authError"></div>
+</div>
+
+<div id="app" class="hidden">
+  <header>
+    <h1>Custody Coach</h1>
+    <button id="logoutBtn">Log out</button>
+  </header>
+  <nav>
+    <button class="active" data-tab="chat">Chat</button>
+    <button data-tab="chronology">Chronology</button>
+    <button data-tab="evidence">Evidence</button>
+    <button data-tab="plan">Plan</button>
+  </nav>
+
+  <section id="tab-chat" class="panel active">
+    <div id="messages"></div>
+    <div id="composer">
+      <textarea id="input" rows="1" placeholder="Message"></textarea>
+      <button id="send" class="btn">Send</button>
+    </div>
+  </section>
+  <section id="tab-chronology" class="panel"><div class="soon">Chronology comes on Day 2.</div></section>
+  <section id="tab-evidence" class="panel"><div class="soon">Evidence comes on Day 2.</div></section>
+  <section id="tab-plan" class="panel"><div class="soon">Plan comes on Day 3.</div></section>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="app.js"></script>
+</body>
 </html>
