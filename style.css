@@ -63,3 +63,20 @@ nav button.active{color:var(--accent);border-bottom-color:var(--accent);font-wei
   .printonly{display:block;font-size:18px;font-weight:700;margin-bottom:16px}
   .entry{border:0;border-bottom:1px solid #ccc;border-radius:0;padding:10px 0;break-inside:avoid}
 }
+
+.hint{color:var(--muted);font-size:14px;line-height:1.45;margin-bottom:14px}
+.hint div{margin-top:6px}
+.scroll h2{font-size:16px;margin:18px 0 8px}
+.day-head{font-size:15px;font-weight:700;margin:18px 0 8px;padding-bottom:4px;border-bottom:1px solid var(--line)}
+.thumbs{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.thumb{width:92px;height:92px;object-fit:cover;border-radius:10px;border:1px solid var(--line);cursor:pointer}
+.file-chip{display:inline-block;padding:8px 10px;border:1px solid var(--line);border-radius:10px;font-size:13px;background:#faf8f4;cursor:pointer}
+.att-img{display:block;max-width:100%;max-height:260px;border-radius:12px;margin-top:6px}
+.att-file{margin-top:6px;font-size:14px;opacity:.9}
+.saved-chip{align-self:flex-start;background:#e3efe9;color:var(--accent);border-radius:12px;padding:5px 12px;font-size:13px;font-weight:600}
+.attach{background:none;border:0;font-size:22px;cursor:pointer;padding:0 4px}
+#pending{display:flex;flex-wrap:wrap;gap:6px;padding:8px 12px 0}
+#pending.hidden{display:none}
+.pending-chip{background:var(--coach);border-radius:14px;padding:4px 6px 4px 10px;font-size:13px}
+.pending-chip button{background:none;border:0;cursor:pointer;font-size:16px;color:var(--muted)}
+.file-grid{display:grid;gap:10px}

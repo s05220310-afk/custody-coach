@@ -49,10 +49,36 @@ async function startApp(session) {
 /* ---------- chat display ---------- */
 function scrollDown() { const m = $('messages'); m.scrollTop = m.scrollHeight; }
 
-function addBubble(role, text) {
+function renderAttachments(el, atts) {
+  atts.forEach((a) => {
+    if ((a.type || '').startsWith('image/')) {
+      const img = document.createElement('img');
+      img.className = 'att-img';
+      img.alt = a.filename || 'image';
+      img.onload = scrollDown;
+      if (a.local) img.src = a.local;
+      else sb.storage.from('evidence').createSignedUrl(a.path, 3600).then(({ data }) => { if (data) img.src = data.signedUrl; });
+      el.append(img);
+    } else {
+      const chip = document.createElement('div');
+      chip.className = 'att-file';
+      chip.textContent = '\uD83D\uDCCE ' + (a.filename || 'file');
+      el.append(chip);
+    }
+  });
+}
+
+function addBubble(role, text, atts) {
+  const saved = role === 'assistant' && /^\[\[saved:(.+)\]\]$/.exec((text || '').trim());
   const el = document.createElement('div');
-  el.className = 'bubble ' + role;
-  el.textContent = text;
+  if (saved) {
+    el.className = 'saved-chip';
+    el.textContent = '\u2713 Saved: ' + saved[1];
+  } else {
+    el.className = 'bubble ' + role;
+    if (text) el.append(document.createTextNode(text));
+    if (atts && atts.length) renderAttachments(el, atts);
+  }
   $('messages').appendChild(el);
   scrollDown();
   return el;
@@ -106,14 +132,19 @@ function splitBubbles(body) {
 async function loadHistory() {
   $('messages').innerHTML = '';
   lastUserBubble = null;
-  const { data, error } = await sb.from('chat').select('role,content')
+  let res = await sb.from('chat').select('role,content,attachments')
     .order('created_at', { ascending: false }).limit(200);
+  if (res.error) {
+    res = await sb.from('chat').select('role,content')
+      .order('created_at', { ascending: false }).limit(200);
+  }
+  const { data, error } = res;
   if (error) { addNote('Could not load your chat.'); return; }
   if (!data.length) { await openingMessage(); return; }
   data.reverse();
   for (const row of data) {
     if (row.role === 'user') {
-      lastUserBubble = addBubble('user', row.content);
+      lastUserBubble = addBubble('user', row.content, row.attachments);
     } else {
       const p = parseReply(row.content, true);
       if (p.tag) setReaction(p.tag);
@@ -137,28 +168,89 @@ async function openingMessage() {
 async function send() {
   const input = $('input');
   const text = input.value.trim();
-  if (!text || sending) return;
+  if ((!text && !pending.length) || sending) return;
   sending = true;
   input.value = '';
   input.style.height = 'auto';
-  lastUserBubble = addBubble('user', text);
+  const files = pending.slice();
+  pending = [];
+  renderPending();
+  lastUserBubble = addBubble('user', text,
+    files.map((f) => ({ filename: f.name, type: f.type, local: URL.createObjectURL(f) })));
   showTyping();
   try {
-    const { error } = await sb.from('chat').insert({ user_id: user.id, role: 'user', content: text });
+    const atts = [];
+    for (const f of files) {
+      try { atts.push(await uploadAttachment(f)); }
+      catch (e) { throw new Error('upload'); }
+    }
+    const row = { user_id: user.id, role: 'user', content: text };
+    if (atts.length) row.attachments = atts;
+    const { error } = await sb.from('chat').insert(row);
     if (error) throw new Error('save');
     const { data: { session } } = await sb.auth.getSession();
+    const d = new Date();
     const res = await fetch('/api/chat', {
       method: 'POST',
-      headers: { Authorization: 'Bearer ' + session.access_token }
+      headers: { Authorization: 'Bearer ' + session.access_token, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        date: new Date(Date.now() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10),
+        now: d.toLocaleString('en-US', { dateStyle: 'full', timeStyle: 'short' }) +
+          ' (' + Intl.DateTimeFormat().resolvedOptions().timeZone + ')'
+      })
     });
     if (!res.ok || !res.body) throw new Error('reply');
     await playReply(res.body);
   } catch (e) {
     hideTyping();
-    addNote('Something went wrong. Please try again in a moment.');
+    addNote(e.message === 'upload'
+      ? 'Your file could not be uploaded. Please try again.'
+      : 'Something went wrong. Please try again in a moment.');
   }
   sending = false;
   input.focus();
+}
+
+/* ---------- attachments ---------- */
+let pending = [];
+
+function renderPending() {
+  const box = $('pending');
+  box.innerHTML = '';
+  pending.forEach((f, i) => {
+    const chip = document.createElement('span');
+    chip.className = 'pending-chip';
+    chip.append(document.createTextNode(f.name + ' '));
+    const x = document.createElement('button');
+    x.textContent = '\u00D7';
+    x.onclick = () => { pending.splice(i, 1); renderPending(); };
+    chip.append(x);
+    box.append(chip);
+  });
+  box.classList.toggle('hidden', !pending.length);
+}
+
+async function sha256(file) {
+  const buf = await file.arrayBuffer();
+  const hash = await crypto.subtle.digest('SHA-256', buf);
+  return [...new Uint8Array(hash)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+/* every attachment is fingerprinted, stored privately and recorded before the coach sees it */
+async function uploadAttachment(file) {
+  const hash = await sha256(file);
+  const path = user.id + '/' + Date.now() + '-' + Math.random().toString(36).slice(2, 6) + '-' +
+    file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+  const up = await sb.storage.from('evidence').upload(path, file, {
+    upsert: false,
+    contentType: file.type || 'application/octet-stream'
+  });
+  if (up.error) throw up.error;
+  const { data, error } = await sb.from('files')
+    .insert({ user_id: user.id, path, filename: file.name, sha256: hash })
+    .select('id').single();
+  if (error) throw error;
+  return { file_id: data.id, filename: file.name, type: file.type, path };
 }
 
 async function playReply(stream) {
@@ -219,6 +311,13 @@ $('loginBtn').onclick = () => handleAuth('login');
 $('signupBtn').onclick = () => handleAuth('signup');
 $('logoutBtn').onclick = async () => { await sb.auth.signOut(); user = null; showAuth(); };
 $('send').onclick = send;
+$('attachBtn').onclick = () => $('chatFile').click();
+$('chatFile').onchange = (e) => {
+  pending.push(...e.target.files);
+  pending = pending.slice(0, 6);
+  e.target.value = '';
+  renderPending();
+};
 
 $('input').addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && !e.shiftKey && window.matchMedia('(pointer: fine)').matches) {
