@@ -32,17 +32,59 @@
 
   <section id="tab-chat" class="panel active">
     <div id="messages"></div>
+    <div id="chatTools"><button id="writeUpBtn" class="link">Write up my day</button></div>
     <div id="composer">
       <textarea id="input" rows="1" placeholder="Message"></textarea>
       <button id="send" class="btn">Send</button>
     </div>
   </section>
-  <section id="tab-chronology" class="panel"><div class="soon">Chronology comes on Day 2.</div></section>
-  <section id="tab-evidence" class="panel"><div class="soon">Evidence comes on Day 2.</div></section>
+
+  <section id="tab-chronology" class="panel">
+    <div class="scroll">
+      <div id="printTitle" class="printonly"></div>
+      <div class="form noprint">
+        <h2>Add an entry</h2>
+        <input id="entryDate" type="date">
+        <textarea id="entryBody" rows="5" placeholder="What happened? Dates, who, what was said or done. Facts only."></textarea>
+        <button id="saveEntryBtn" class="btn">Save entry</button>
+        <button id="printBtn" class="btn alt">Print or save as PDF</button>
+      </div>
+      <div id="entryList"></div>
+    </div>
+  </section>
+
+  <section id="tab-evidence" class="panel">
+    <div class="scroll">
+      <div class="form">
+        <h2>Add a file</h2>
+        <input id="fileInput" type="file">
+        <input id="fileDesc" type="text" placeholder="What is this? (short description)">
+        <select id="fileEntry"></select>
+        <button id="uploadBtn" class="btn">Upload</button>
+      </div>
+      <div id="fileList"></div>
+
+      <div class="form">
+        <h2>Paste a conversation</h2>
+        <input id="threadPerson" type="text" placeholder="Who is it with?">
+        <select id="threadSource">
+          <option>iMessage</option>
+          <option>WhatsApp</option>
+          <option>Email</option>
+          <option>Other</option>
+        </select>
+        <textarea id="threadText" rows="6" placeholder="Paste the messages here"></textarea>
+        <button id="saveThreadBtn" class="btn">Save conversation</button>
+      </div>
+      <div id="threadList"></div>
+    </div>
+  </section>
+
   <section id="tab-plan" class="panel"><div class="soon">Plan comes on Day 3.</div></section>
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="app.js"></script>
+<script src="day2.js"></script>
 </body>
 </html>
