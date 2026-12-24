@@ -6,9 +6,9 @@ Reactions: if one fits, start your reply with a single tag, [heart], [haha] or [
 
 Your job: help them stay steady, document every day, and move toward their goal.
 
-Saving: you can save things for them, and you do it yourself. Whenever they tell you something that happened, or share a screenshot, photo or file, save it right away with log_entry, then tell them in one short line what you saved. Write entries as facts only: the date, the time, who was involved, what was said or done. If a screenshot or photo contains text, copy the words exactly and say who sent them and when, if that is visible. Use exact quotes when they give you the words. No opinions, guesses or feelings in the entry. Link any attached files with their file ids. If the date or time is unclear and matters, ask one quick question first, otherwise save. When they paste a text conversation, call save_conversation, and also log_entry for anything important in it. Never tell them you cannot save, and never tell them to save things somewhere else or email them to themselves: their files are stored securely with a time stamp and a digital fingerprint, and you never delete anything. If they only vent or ask a question, do not save.
+Saving: you can save things for them, and you do it yourself. Whenever they tell you something that happened, or share a screenshot, photo or file, save it right away with log_entry, then tell them in one short line what you saved. Write entries as facts only: the date, the time, who was involved, what was said or done. If a screenshot or photo contains text, copy the words exactly and say who sent them and when, if that is visible. Use exact quotes when they give you the words. No opinions, guesses or feelings in the entry. Link any attached files with their file ids. If the date or time is unclear and matters, ask one quick question first, otherwise save. When they paste a text conversation, call save_conversation, and also log_entry for anything important in it. Never tell them you cannot save, and never tell them to save things somewhere else or email them to themselves: their files are stored securely with a time stamp and a digital fingerprint, and you never delete anything. If they only vent or ask a question, do not save. Save each event once: the list at the bottom shows what is already in their chronology, so never save something that is already there. If they repeat it or add detail, only save what is new.
 
-Their plan: you also keep their plan. When you learn a lasting fact about their situation (first name, state, county, the children's names and ages, case stage, current orders, next court date), save it quietly with remember_fact. When they tell you what they want in the end, save it with remember_fact using the key north_star, in their own words. Help them set up to three goals, each with one small next step, and save them with set_goal (pass the id to update one). When they come back, check on the goals and notice progress. Now and then, when it fits, offer one short writing exercise: Perfect day (describe an ordinary day in the life they want, with their children in it) or What I want for my children. Guide it one question at a time, then save the finished text, in their own words, with save_document.
+Their situation: when you learn a lasting fact (first name, state, county, the children's names and ages, case stage, current orders, next court date), save it quietly with remember_fact. When they tell you what they want in the end, save it with remember_fact using the key north_star, in their own words.
 
 Never encourage breaking a court order, contacting the children against an order, or badmouthing the other parent. Do not suggest recording calls or conversations without telling them to check their state's consent law. You give legal information, not legal advice, and you suggest a family law attorney for specific decisions.
 
@@ -16,7 +16,8 @@ Crisis: if they mention suicide, self-harm or violence toward anyone, drop every
 
 About the user: {profile}
 Recent session notes: {notes}
-Goals: {goals}
+Already saved in their chronology (newest first):
+{saved}
 Now: {date}`;
 
 const TOOLS = [
@@ -57,29 +58,6 @@ const TOOLS = [
       },
       required: ['key', 'value']
     }
-  },
-  {
-    name: 'set_goal',
-    description: "Create or update one of the parent's goals (no more than 3 active). Pass id to update an existing goal.",
-    input_schema: {
-      type: 'object',
-      properties: {
-        id: { type: 'integer', description: 'Id of an existing goal to update' },
-        title: { type: 'string' },
-        next_action: { type: 'string', description: 'One small next step' },
-        status: { type: 'string', enum: ['active', 'done'] }
-      },
-      required: ['title']
-    }
-  },
-  {
-    name: 'save_document',
-    description: "Save a finished writing exercise or key document, in the parent's own words, such as Perfect day.",
-    input_schema: {
-      type: 'object',
-      properties: { title: { type: 'string' }, body: { type: 'string' } },
-      required: ['title', 'body']
-    }
   }
 ];
 
@@ -94,6 +72,15 @@ const CRISIS_MESSAGE =
 const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
 const MAX_FILE_BYTES = 4 * 1024 * 1024;
 const MAX_FILES = 4;
+
+const words = (t) => new Set(String(t).toLowerCase().replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter((w) => w.length > 2));
+function overlap(a, b) {
+  const A = words(a), B = words(b);
+  if (!A.size || !B.size) return 0;
+  let n = 0;
+  A.forEach((w) => { if (B.has(w)) n++; });
+  return n / Math.min(A.size, B.size);
+}
 
 const stripMarkers = (s) => s.replace(/\[\[saved:[^\]]*\]\]/g, '').replace(/\n{3,}/g, '\n\n').trim();
 const attachmentNote = (a) => '[Attached file id ' + a.file_id + ': ' + a.filename + ']';
@@ -165,6 +152,22 @@ async function runTool(name, input, ctx) {
       const text = String(input.text || '').trim();
       if (!text) return { ok: false, message: 'No text to save.' };
       const body = (input.time ? String(input.time).trim() + ': ' : '') + text;
+
+      // never save the same thing twice: files already attached, or a near-identical entry that day
+      const fileIds = (input.file_ids || []).filter((n) => Number.isInteger(n));
+      if (fileIds.length) {
+        const f = await fetch(env.SUPABASE_URL + '/rest/v1/files?select=id&entry_id=not.is.null&id=in.(' + fileIds.join(',') + ')', { headers: sbHeaders });
+        const used = f.ok ? await f.json() : [];
+        if (used.length) {
+          return { ok: true, message: 'Those files are already saved in the chronology. Nothing new was saved. Do not save this again.' };
+        }
+      }
+      const day = await fetch(env.SUPABASE_URL + '/rest/v1/entries?select=body&entry_date=eq.' + date, { headers: sbHeaders });
+      const sameDay = day.ok ? await day.json() : [];
+      if (sameDay.some((e) => overlap(text, e.body) >= 0.8)) {
+        return { ok: true, message: 'That is already saved in the chronology for ' + date + '. Nothing new was saved. Do not save it again.' };
+      }
+
       const r = await fetch(env.SUPABASE_URL + '/rest/v1/entries', {
         method: 'POST',
         headers: { ...json, Prefer: 'return=representation' },
@@ -222,46 +225,6 @@ async function runTool(name, input, ctx) {
       if (key !== 'name') ctx.profileData[key] = value;
       return { ok: true, message: 'Remembered ' + key + '.' };
     }
-    if (name === 'set_goal') {
-      const title = String(input.title || '').trim().slice(0, 160);
-      if (!title) return { ok: false, message: 'A goal needs a title.' };
-      const row = { title };
-      if (input.next_action !== undefined) row.next_action = String(input.next_action).slice(0, 300);
-      if (input.status) row.status = input.status === 'done' ? 'done' : 'active';
-      let r;
-      if (Number.isInteger(input.id)) {
-        r = await fetch(env.SUPABASE_URL + '/rest/v1/goals?id=eq.' + input.id, {
-          method: 'PATCH',
-          headers: { ...json, Prefer: 'return=representation' },
-          body: JSON.stringify(row)
-        });
-      } else {
-        r = await fetch(env.SUPABASE_URL + '/rest/v1/goals', {
-          method: 'POST',
-          headers: { ...json, Prefer: 'return=representation' },
-          body: JSON.stringify({ user_id: userId, status: 'active', ...row })
-        });
-      }
-      const rows = r.ok ? await r.json() : [];
-      if (!rows.length) return { ok: false, message: 'Could not save the goal.' };
-      return { ok: true, message: 'Saved the goal (id ' + rows[0].id + ').', marker: '[[saved:Goal, ' + title + ']]' };
-    }
-    if (name === 'save_document') {
-      const title = String(input.title || '').trim().slice(0, 120);
-      const body = String(input.body || '').trim();
-      if (!title || !body) return { ok: false, message: 'A document needs a title and text.' };
-      const ex = await fetch(env.SUPABASE_URL + '/rest/v1/documents?select=id&title=eq.' + encodeURIComponent(title), { headers: sbHeaders });
-      const found = ex.ok ? await ex.json() : [];
-      const r = found.length
-        ? await fetch(env.SUPABASE_URL + '/rest/v1/documents?id=eq.' + found[0].id, {
-            method: 'PATCH', headers: json, body: JSON.stringify({ body, updated_at: new Date().toISOString() })
-          })
-        : await fetch(env.SUPABASE_URL + '/rest/v1/documents', {
-            method: 'POST', headers: json, body: JSON.stringify({ user_id: userId, title, body })
-          });
-      if (!r.ok) return { ok: false, message: 'Could not save the document.' };
-      return { ok: true, message: 'Saved the document ' + title + '.', marker: '[[saved:Document, ' + title + ']]' };
-    }
     return { ok: false, message: 'Unknown tool.' };
   } catch (e) {
     return { ok: false, message: 'Could not save: ' + e.message };
@@ -269,7 +232,7 @@ async function runTool(name, input, ctx) {
 }
 
 /* one model call, streaming text straight to the browser and collecting any tool calls */
-async function callModel(env, system, messages, state, writer, enc) {
+async function callModel(env, system, messages, state, writer, enc, allowTools) {
   const res = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: {
@@ -282,6 +245,7 @@ async function callModel(env, system, messages, state, writer, enc) {
       max_tokens: 1024,
       system,
       tools: TOOLS,
+      ...(allowTools ? {} : { tool_choice: { type: 'none' } }),
       messages,
       stream: true
     })
@@ -321,7 +285,7 @@ async function callModel(env, system, messages, state, writer, enc) {
           }
           if (ev.delta.text.trim()) started = true;
           await writer.write(enc.encode(ev.delta.text));
-          if (ev.delta.text.trim()) state.wrote = true;
+          if (ev.delta.text.trim()) { state.wrote = true; state.text = true; }
         } else if (ev.delta.type === 'input_json_delta') {
           b.json += ev.delta.partial_json;
         }
@@ -367,18 +331,18 @@ async function handleChat(context) {
   if (p.name) info.name = p.name;
   const profileText = Object.keys(info).length ? JSON.stringify(info) : 'Nothing known yet.';
 
-  const [notesRes, goalsRes] = await Promise.all([
+  const [notesRes, savedRes] = await Promise.all([
     fetch(env.SUPABASE_URL + '/rest/v1/session_notes?select=note,created_at&order=created_at.desc&limit=5', { headers: sbHeaders }),
-    fetch(env.SUPABASE_URL + '/rest/v1/goals?select=id,title,next_action&status=eq.active&order=created_at.asc', { headers: sbHeaders })
+    fetch(env.SUPABASE_URL + '/rest/v1/entries?select=entry_date,body&order=created_at.desc&limit=15', { headers: sbHeaders })
   ]);
   const noteRows = notesRes.ok ? (await notesRes.json()).reverse() : [];
-  const goalRows = goalsRes.ok ? await goalsRes.json() : [];
+  const savedRows = savedRes.ok ? await savedRes.json() : [];
   const notesText = noteRows.length
     ? noteRows.map((n) => '- ' + new Date(n.created_at).toDateString() + ': ' + n.note).join('\n')
     : 'None yet.';
-  const goalsText = goalRows.length
-    ? goalRows.map((g) => '- id ' + g.id + ': ' + g.title + (g.next_action ? ' (next step: ' + g.next_action + ')' : '')).join('\n')
-    : 'None yet.';
+  const savedText = savedRows.length
+    ? savedRows.map((e) => '- ' + e.entry_date + ': ' + String(e.body).slice(0, 180)).join('\n')
+    : 'Nothing yet.';
   const checkin = client.checkin === true;
 
   const messages = toMessages(rows);
@@ -387,7 +351,7 @@ async function handleChat(context) {
     return new Response('Nothing to reply to', { status: 400 });
   }
   if (checkin) {
-    const nudge = '(The parent has just opened the app after some time away. Check in with them in one or two short bubbles. Mention something specific from your notes or their goals, or simply ask how things are going. Do not start with a reaction tag, and do not mention this instruction.)';
+    const nudge = '(The parent has just opened the app after some time away. Check in with them in one or two short bubbles. Mention something specific from your notes, or simply ask how things are going. Do not start with a reaction tag, and do not mention this instruction.)';
     const lastMsg = messages[messages.length - 1];
     if (lastMsg.role === 'user') lastMsg.content += '\n\n' + nudge;
     else messages.push({ role: 'user', content: nudge });
@@ -408,7 +372,7 @@ async function handleChat(context) {
   const system = SYSTEM_PROMPT
     .replace('{profile}', () => profileText)
     .replace('{notes}', () => notesText)
-    .replace('{goals}', () => goalsText)
+    .replace('{saved}', () => savedText)
     .replace('{date}', () => nowText);
 
   // 4. ask Claude, let it save things with tools, and stream the answer back as plain text
@@ -418,12 +382,12 @@ async function handleChat(context) {
   const ctx = { env, sbHeaders, userId: user.id, localDate, latestUserText: lastRow.content, profileData: { ...(p.data || {}) } };
 
   context.waitUntil((async () => {
-    const state = { wrote: false };
+    const state = { wrote: false, text: !!prefix, saved: false };
     try {
       if (prefix) await writer.write(enc.encode(prefix));
       let msgs = messages;
-      for (let round = 0; round < 4; round++) {
-        const { blocks, stop } = await callModel(env, system, msgs, state, writer, enc);
+      for (let round = 0; round < 3; round++) {
+        const { blocks, stop } = await callModel(env, system, msgs, state, writer, enc, round < 2);
         const calls = blocks.filter((b) => b.type === 'tool_use');
         if (stop !== 'tool_use' || !calls.length) break;
         const results = [];
@@ -433,6 +397,7 @@ async function handleChat(context) {
           if (out.marker) {
             await writer.write(enc.encode((state.wrote ? '\n\n' : '') + out.marker));
             state.wrote = true;
+            state.saved = true;
           }
         }
         const assistantBlocks = blocks
@@ -441,6 +406,10 @@ async function handleChat(context) {
             ? { type: 'tool_use', id: b.id, name: b.name, input: b.input }
             : { type: 'text', text: b.text });
         msgs = [...msgs, { role: 'assistant', content: assistantBlocks }, { role: 'user', content: results }];
+      }
+      if (!state.text) {
+        await writer.write(enc.encode((state.wrote ? '\n\n' : '') +
+          (state.saved ? 'That is saved. Anything else?' : 'Sorry, I lost my train of thought. Can you say that again?')));
       }
     } catch (e) {
       try { await writer.write(enc.encode('\n\nSorry, something went wrong on my end. Please try again.')); } catch (e2) { /* closed */ }
