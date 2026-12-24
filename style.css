@@ -80,3 +80,10 @@ nav button.active{color:var(--accent);border-bottom-color:var(--accent);font-wei
 .pending-chip{background:var(--coach);border-radius:14px;padding:4px 6px 4px 10px;font-size:13px}
 .pending-chip button{background:none;border:0;cursor:pointer;font-size:16px;color:var(--muted)}
 .file-grid{display:grid;gap:10px}
+
+.goal-top{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.goal-title{font-weight:600}
+.status{font-size:12px;padding:2px 8px;border-radius:10px;background:#e3efe9;color:var(--accent);white-space:nowrap}
+.status.done{background:#eceae4;color:var(--muted)}
+.fact{display:flex;gap:8px;padding:6px 0;border-bottom:1px solid var(--line);font-size:15px}
+.fact b{min-width:110px;color:var(--muted);font-weight:600;text-transform:capitalize}

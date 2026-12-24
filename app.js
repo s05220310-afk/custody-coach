@@ -43,6 +43,7 @@ async function startApp(session) {
   $('auth').classList.add('hidden');
   $('app').classList.remove('hidden');
   await loadHistory();
+  maybeCheckin();
   sb.from('profiles').update({ last_active_at: new Date().toISOString() }).eq('id', user.id).then(() => {});
 }
 
@@ -209,6 +210,46 @@ async function send() {
   }
   sending = false;
   input.focus();
+}
+
+/* ---------- memory and check-in after time away ---------- */
+const GAP_MS = 3 * 3600 * 1000;      // a new session starts after 3 hours of quiet
+const CHECKIN_EVERY_MS = 8 * 3600 * 1000;
+
+function clientTime() {
+  const d = new Date();
+  return {
+    date: new Date(Date.now() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10),
+    now: d.toLocaleString('en-US', { dateStyle: 'full', timeStyle: 'short' }) +
+      ' (' + Intl.DateTimeFormat().resolvedOptions().timeZone + ')'
+  };
+}
+
+async function maybeCheckin() {
+  if (sending) return;
+  const { data } = await sb.from('chat').select('role,created_at')
+    .order('created_at', { ascending: false }).limit(1);
+  if (!data || !data.length) return;                       // brand new account: the opening message covers it
+  if (Date.now() - new Date(data[0].created_at).getTime() < GAP_MS) return;
+  sending = true;
+  showTyping();
+  try {
+    const { data: { session } } = await sb.auth.getSession();
+    const headers = { Authorization: 'Bearer ' + session.access_token, 'Content-Type': 'application/json' };
+    // 1. write a note about the last session, so the coach remembers it
+    await fetch('/api/note', { method: 'POST', headers }).catch(() => {});
+    // 2. open the conversation with a short check-in
+    const last = Number(localStorage.getItem('lastCheckin') || 0);
+    if (Date.now() - last > CHECKIN_EVERY_MS) {
+      localStorage.setItem('lastCheckin', String(Date.now()));
+      const res = await fetch('/api/chat', {
+        method: 'POST', headers, body: JSON.stringify({ checkin: true, ...clientTime() })
+      });
+      if (res.ok && res.body) await playReply(res.body);
+    }
+  } catch (e) { /* stay quiet if the check-in fails */ }
+  hideTyping();
+  sending = false;
 }
 
 /* ---------- attachments ---------- */
