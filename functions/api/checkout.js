@@ -1,4 +1,4 @@
-// Creates a Stripe Checkout session. Prices are set here, never by the browser.
+// Creates an unpaid Stripe subscription; the funnel's card fields confirm it. Prices are set here, never by the browser.
 const ALLOWED = /^https:\/\/(custody-coach-funnel\.[a-z0-9-]+\.workers\.dev|(www\.)?custodycoach\.com)$/;
 // amounts in US cents: first payment (normal, with extra 10%), then the renewal
 const PLANS = {
@@ -20,9 +20,17 @@ function reply(origin, body, status = 200) {
 function stripe(env, path, params) {
   return fetch('https://api.stripe.com/v1/' + path, {
     method: 'POST',
-    headers: { Authorization: 'Bearer ' + env.STRIPE_SECRET_KEY, 'Content-Type': 'application/x-www-form-urlencoded' },
+    headers: { Authorization: 'Bearer ' + env.STRIPE_SECRET_KEY, 'Content-Type': 'application/x-www-form-urlencoded', 'Stripe-Version': '2025-08-27.basil' },
     body: new URLSearchParams(params).toString()
   });
+}
+
+// for things with fixed ids: fine if Stripe already has them
+async function ensure(env, path, params) {
+  const res = await stripe(env, path, params);
+  if (res.ok) return;
+  const out = await res.json();
+  if (!out.error || out.error.code !== 'resource_already_exists') throw new Error('stripe setup');
 }
 
 export async function onRequestOptions({ request }) {
@@ -40,52 +48,58 @@ export async function onRequestPost({ request, env }) {
     const plan = PLANS[d.plan];
     const discount = d.discount === 10 ? 10 : 0;
     const first = plan.first[discount ? 1 : 0];
-    const lead = /^[0-9a-f-]{36}$/i.test(d.lead || '') ? d.lead : '';
+    if (!/^[0-9a-f-]{36}$/i.test(d.lead || '')) return reply(origin, { error: 'no lead' }, 400);
 
+    // the buyer's email comes from their saved survey
+    const found = await fetch(env.SUPABASE_URL + '/rest/v1/leads?select=email,first_name&id=eq.' + d.lead, {
+      headers: { apikey: env.SUPABASE_SERVICE_ROLE_KEY, Authorization: 'Bearer ' + env.SUPABASE_SERVICE_ROLE_KEY }
+    });
+    const lead = found.ok ? (await found.json())[0] : null;
+    if (!lead) return reply(origin, { error: 'no lead' }, 400);
+
+    const made = await stripe(env, 'customers', { email: lead.email, name: lead.first_name || '', 'metadata[lead_id]': d.lead });
+    const customer = await made.json();
+    if (!made.ok) return reply(origin, { error: 'customer failed' }, 502);
+
+    const product = 'cc_' + d.plan;
+    await ensure(env, 'products', { id: product, name: plan.name });
     const params = {
-      mode: 'subscription',
-      success_url: origin + '/plan?checkout=success',
-      cancel_url: origin + '/plan?checkout=cancelled',
+      customer: customer.id,
+      payment_behavior: 'default_incomplete',
+      'payment_settings[save_default_payment_method]': 'on_subscription',
+      'payment_settings[payment_method_types][0]': 'card',
       'metadata[plan]': d.plan,
-      'metadata[lead_id]': lead,
-      'subscription_data[metadata][plan]': d.plan,
-      'subscription_data[metadata][lead_id]': lead,
-      'line_items[0][quantity]': '1',
-      'line_items[0][price_data][currency]': 'usd',
-      'line_items[0][price_data][unit_amount]': String(plan.renew),
-      'line_items[0][price_data][product_data][name]': plan.name,
-      'line_items[0][price_data][recurring][interval]': 'week',
-      'line_items[0][price_data][recurring][interval_count]': String(plan.weeks)
+      'metadata[lead_id]': d.lead,
+      'items[0][price_data][currency]': 'usd',
+      'items[0][price_data][product]': product,
+      'items[0][price_data][unit_amount]': String(plan.renew),
+      'items[0][price_data][recurring][interval]': 'week',
+      'items[0][price_data][recurring][interval_count]': String(plan.weeks),
+      'expand[0]': 'latest_invoice.confirmation_secret'
     };
-    if (lead) params.client_reference_id = lead;
-
     if (d.plan === 'w1') {
       // paid intro week now, renewal price starts after 7 days
-      params['subscription_data[trial_period_days]'] = '7';
-      params['line_items[1][quantity]'] = '1';
-      params['line_items[1][price_data][currency]'] = 'usd';
-      params['line_items[1][price_data][unit_amount]'] = String(first);
-      params['line_items[1][price_data][product_data][name]'] = 'First week';
+      params.trial_period_days = '7';
+      params['add_invoice_items[0][price_data][currency]'] = 'usd';
+      params['add_invoice_items[0][price_data][product]'] = product;
+      params['add_invoice_items[0][price_data][unit_amount]'] = String(first);
     } else {
-      const id = 'cc_' + d.plan + '_' + discount;
-      const made = await stripe(env, 'coupons', {
-        id, duration: 'once', currency: 'usd', amount_off: String(plan.renew - first), name: 'Introductory discount'
+      const coupon = 'cc_' + d.plan + '_' + discount;
+      await ensure(env, 'coupons', {
+        id: coupon, duration: 'once', currency: 'usd', amount_off: String(plan.renew - first), name: 'Introductory discount'
       });
-      if (!made.ok) {
-        const err = await made.json();
-        if (!err.error || err.error.code !== 'resource_already_exists') return reply(origin, { error: 'coupon failed' }, 502);
-      }
-      params['discounts[0][coupon]'] = id;
+      params['discounts[0][coupon]'] = coupon;
     }
 
-    const res = await stripe(env, 'checkout/sessions', params);
+    const res = await stripe(env, 'subscriptions', params);
     const out = await res.json();
-    if (!res.ok) {
+    const secret = res.ok && out.latest_invoice && out.latest_invoice.confirmation_secret;
+    if (!secret) {
       console.log('stripe error', out.error && out.error.message);
       return reply(origin, { error: (out.error && out.error.message) || 'checkout failed' }, 502);
     }
-    return reply(origin, { url: out.url });
+    return reply(origin, { clientSecret: secret.client_secret });
   } catch (e) {
-    return reply(origin, { error: 'bad request' }, 400);
+    return reply(origin, { error: 'checkout failed' }, 500);
   }
 }
