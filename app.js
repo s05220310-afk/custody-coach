@@ -428,6 +428,30 @@ async function welcome(secret) {
   };
 }
 
+/* ---------- fit the app to the screen above the phone keyboard ---------- */
+const vv = window.visualViewport;
+if (vv) {
+  const fit = () => {
+    if (vv.scale > 1.01) return; // leave pinch zoom alone
+    const root = document.documentElement;
+    const keyboard = window.innerHeight - vv.height > 150;
+    root.style.setProperty('--app-h', vv.height + 'px');
+    root.style.setProperty('--app-top', vv.offsetTop + 'px');
+    root.classList.toggle('kb', keyboard);
+  };
+  vv.addEventListener('resize', fit);
+  vv.addEventListener('scroll', fit);
+  fit();
+  // with the keyboard up, only things that really scroll may move, so the page cannot be dragged
+  document.addEventListener('touchmove', (e) => {
+    if (!document.documentElement.classList.contains('kb') || !e.target.closest('#app')) return;
+    for (let el = e.target; el && el.id !== 'app'; el = el.parentElement) {
+      if (el.scrollHeight > el.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(el).overflowY + el.tagName.replace('TEXTAREA', 'auto'))) return;
+    }
+    e.preventDefault();
+  }, { passive: false });
+}
+
 (async () => {
   // the funnel sends buyers here with #paid=...; keep it until the account exists, in case they close the page
   const hash = new URLSearchParams(location.hash.slice(1)).get('paid');
