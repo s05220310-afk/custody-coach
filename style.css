@@ -129,3 +129,7 @@ nav button.active{color:var(--ink);border-bottom-color:var(--ink);font-weight:50
   .day-head{break-after:avoid}
   .entry{border:0;border-bottom:1px solid #ddd;border-radius:0;padding:10px 0;box-shadow:none;break-inside:avoid}
 }
+
+/* Design language: see DESIGN.md in custody-coach-home */
+:root{--page:#e9eff2;--surface:#fff;--ink:#18242b;--ink-2:#3a5a73;--ink-3:#4a6a84;--ink-4:rgba(24,36,43,.22);--hairline:#cbd5dc;--muted:#f6f8fa;--wash:rgba(58,90,115,.07);--cream:#fff;--success:#4f9e05;--success-ink:#3f8104;--success-wash:rgba(79,158,5,.12);--serif:Inter,system-ui,sans-serif;--sans:Inter,system-ui,sans-serif}
+.btn{background:#4f9e05;color:#fff}
