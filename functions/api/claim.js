@@ -1,4 +1,6 @@
 // After payment: proves the payment with Stripe, then creates the buyer's login. The email comes from Stripe, never the browser.
+import { syncCustomer } from '../lib/subscription.js';
+
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 
 export async function onRequestPost({ request, env }) {
@@ -15,6 +17,8 @@ export async function onRequestPost({ request, env }) {
       return json({ error: 'payment not found' }, 403);
     }
     const email = pi.customer.email;
+    // record the plan now, so they are not waiting on the webhook
+    await syncCustomer(env, pi.customer.id).catch((e) => console.log('sync failed', e.message));
     if (d.password === undefined) return json({ email });
     if (String(d.password).length < 6) return json({ error: 'short password' }, 400);
 

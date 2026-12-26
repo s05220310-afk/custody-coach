@@ -1,3 +1,4 @@
+import { hasAccess } from '../lib/subscription.js';
 const NOTE_PROMPT = `You write short private session notes that a coach reads before the next conversation with a parent in a hard custody situation.
 
 Write under 120 words, in plain sentences with no headings. Cover: what happened or was discussed, how the parent seemed to be feeling, anything left open, anything they said they would do, and any progress on their goals. Use only what is in the chat. Do not give advice.`;
@@ -11,6 +12,7 @@ async function handleNote(context) {
   const userRes = await fetch(env.SUPABASE_URL + '/auth/v1/user', { headers: sbHeaders });
   if (!userRes.ok) return new Response('Unauthorized', { status: 401 });
   const user = await userRes.json();
+  if (!(await hasAccess(env, sbHeaders))) return new Response('No active plan', { status: 402 });
 
   // only look at what has happened since the last note
   const lastRes = await fetch(env.SUPABASE_URL + '/rest/v1/session_notes?select=created_at&order=created_at.desc&limit=1', { headers: sbHeaders });

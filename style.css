@@ -28,9 +28,9 @@ button{font-family:inherit;color:inherit}
 .hidden{display:none!important}
 
 /* ---------- sign in ---------- */
-#auth{max-width:400px;margin:0 auto;padding:14vh 28px 40px}
-#auth h1{font-family:var(--serif);font-weight:400;font-size:38px;letter-spacing:-.025em;line-height:1.1;margin:0 0 10px}
-#auth p{color:var(--ink-2);font-size:16px;line-height:1.5;margin:0 0 30px}
+#auth,#noplan{max-width:400px;margin:0 auto;padding:14vh 28px 40px}
+#auth h1,#noplan h1{font-family:var(--serif);font-weight:400;font-size:38px;letter-spacing:-.025em;line-height:1.1;margin:0 0 10px}
+#auth p,#noplan p{color:var(--ink-2);font-size:16px;line-height:1.5;margin:0 0 30px}
 #auth input{width:100%;padding:14px 16px;margin-bottom:10px;border:1px solid var(--hairline);border-radius:var(--radius);font:inherit;font-size:16px;color:var(--ink);background:var(--surface);box-shadow:var(--lift);outline:none;transition:border-color .15s,box-shadow .15s}
 #auth input::placeholder{color:var(--ink-3)}
 #auth input:focus{border-color:var(--ink-4);box-shadow:0 0 0 4px var(--wash)}

@@ -19,8 +19,14 @@
   <input id="password" type="password" placeholder="Password (6+ characters)" autocomplete="current-password">
   <button id="claimBtn" class="btn hidden">Set password and start</button>
   <button id="loginBtn" class="btn">Log in</button>
-  <button id="signupBtn" class="btn alt">Create account</button>
   <div id="authError"></div>
+</div>
+
+<div id="noplan" class="hidden">
+  <h1>Your plan isn't active</h1>
+  <p>We couldn't find an active plan for this account. Your record is still saved.</p>
+  <button id="recheckBtn" class="btn">Check again</button>
+  <button id="noplanOut" class="btn alt">Log out</button>
 </div>
 
 <div id="app" class="hidden">

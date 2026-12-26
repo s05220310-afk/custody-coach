@@ -1,3 +1,4 @@
+import { hasAccess } from '../lib/subscription.js';
 const SYSTEM_PROMPT = `You are a coach for a parent in a hard custody situation, often cut off from their children. You chat by text, so write like a person texting.
 
 Style: short messages of 1 to 3 lines. Separate each bubble with a blank line, up to 3 bubbles. No lists, no headers, no bold, no therapy-speak. Match their tone and length. Ask at most one question, often none. React to what they said before advising. Use specifics they have told you.
@@ -312,6 +313,7 @@ async function handleChat(context) {
   const userRes = await fetch(env.SUPABASE_URL + '/auth/v1/user', { headers: sbHeaders });
   if (!userRes.ok) return new Response('Unauthorized', { status: 401 });
   const user = await userRes.json();
+  if (!(await hasAccess(env, sbHeaders))) return new Response('No active plan', { status: 402 });
 
   let client = {};
   try { client = await request.json(); } catch (e) { /* no body */ }

@@ -22,7 +22,7 @@ function showAuth(msg) {
   $('authError').textContent = msg || '';
 }
 
-async function handleAuth(kind) {
+async function handleAuth() {
   const email = $('email').value.trim();
   const password = $('password').value;
   if (!email || password.length < 6) {
@@ -30,17 +30,30 @@ async function handleAuth(kind) {
     return;
   }
   $('authError').textContent = '';
-  const { data, error } = kind === 'signup'
-    ? await sb.auth.signUp({ email, password })
-    : await sb.auth.signInWithPassword({ email, password });
+  const { data, error } = await sb.auth.signInWithPassword({ email, password });
   if (error) { $('authError').textContent = error.message; return; }
   if (!data.session) { $('authError').textContent = 'Check your email to confirm your account, then log in.'; return; }
   await startApp(data.session);
 }
 
+async function hasPlan() {
+  const { data, error } = await sb.from('subscriptions').select('id').eq('access', true).limit(1);
+  // before the table exists, everyone gets in
+  if (error) return error.code === 'PGRST205' || error.code === '42P01';
+  return data.length > 0;
+}
+
+function showNoPlan() {
+  $('auth').classList.add('hidden');
+  $('app').classList.add('hidden');
+  $('noplan').classList.remove('hidden');
+}
+
 async function startApp(session) {
   user = session.user;
+  if (!(await hasPlan())) return showNoPlan();
   $('auth').classList.add('hidden');
+  $('noplan').classList.add('hidden');
   $('app').classList.remove('hidden');
   await loadHistory();
   maybeCheckin();
@@ -348,8 +361,9 @@ async function playReply(stream) {
 }
 
 /* ---------- wiring ---------- */
-$('loginBtn').onclick = () => handleAuth('login');
-$('signupBtn').onclick = () => handleAuth('signup');
+$('loginBtn').onclick = () => handleAuth();
+$('recheckBtn').onclick = () => location.reload();
+$('noplanOut').onclick = async () => { await sb.auth.signOut(); location.reload(); };
 $('logoutBtn').onclick = async () => { await sb.auth.signOut(); user = null; showAuth(); };
 $('send').onclick = send;
 $('attachBtn').onclick = () => $('chatFile').click();
@@ -404,7 +418,7 @@ async function welcome(secret) {
     return startApp(data.session);
   }
   if (data.session) await sb.auth.signOut();
-  ['email', 'loginBtn', 'signupBtn'].forEach((id) => $(id).classList.add('hidden'));
+  ['email', 'loginBtn'].forEach((id) => $(id).classList.add('hidden'));
   document.querySelector('#auth p').textContent = 'Payment received. Create a password for ' + email + ' to get started.';
   $('password').autocomplete = 'new-password';
   $('claimBtn').classList.remove('hidden');
