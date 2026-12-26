@@ -362,6 +362,19 @@ async function playReply(stream) {
 
 /* ---------- wiring ---------- */
 $('loginBtn').onclick = () => handleAuth();
+async function openPortal() {
+  try {
+    const { data: { session } } = await sb.auth.getSession();
+    const res = await fetch('/api/portal', { method: 'POST', headers: { Authorization: 'Bearer ' + session.access_token } });
+    const out = await res.json();
+    if (!out.url) throw new Error(out.error);
+    location.href = out.url;
+  } catch (e) {
+    alert('Could not open your subscription page. Please try again.');
+  }
+}
+$('manageBtn').onclick = openPortal;
+$('noplanManage').onclick = openPortal;
 $('recheckBtn').onclick = () => location.reload();
 $('noplanOut').onclick = async () => { await sb.auth.signOut(); location.reload(); };
 $('logoutBtn').onclick = async () => { await sb.auth.signOut(); user = null; showAuth(); };
