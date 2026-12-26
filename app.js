@@ -378,7 +378,67 @@ document.querySelectorAll('nav button').forEach((b) => {
   });
 });
 
+/* ---------- just paid: set a password ---------- */
+const PAID_KEY = 'paidSecret';
+
+async function claim(body) {
+  const res = await fetch('/api/claim', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const out = await res.json();
+  if (!res.ok) throw new Error(out.error);
+  return out;
+}
+
+function showLogin(email, msg) {
+  localStorage.removeItem(PAID_KEY);
+  $('email').value = email;
+  ['email', 'loginBtn'].forEach((id) => $(id).classList.remove('hidden'));
+  $('claimBtn').classList.add('hidden');
+  showAuth(msg);
+}
+
+async function welcome(secret) {
+  const { email } = await claim({ secret });
+  const { data } = await sb.auth.getSession();
+  if (data.session && data.session.user.email === email) {
+    localStorage.removeItem(PAID_KEY);
+    return startApp(data.session);
+  }
+  if (data.session) await sb.auth.signOut();
+  ['email', 'loginBtn', 'signupBtn'].forEach((id) => $(id).classList.add('hidden'));
+  document.querySelector('#auth p').textContent = 'Payment received. Create a password for ' + email + ' to get started.';
+  $('password').autocomplete = 'new-password';
+  $('claimBtn').classList.remove('hidden');
+  showAuth();
+  $('claimBtn').onclick = async () => {
+    const password = $('password').value;
+    if (password.length < 6) { $('authError').textContent = 'Use 6 or more characters.'; return; }
+    $('claimBtn').disabled = true;
+    $('authError').textContent = '';
+    try {
+      const out = await claim({ secret, password });
+      if (out.exists) return showLogin(email, 'You already have an account. Log in with your existing password.');
+      const { data, error } = await sb.auth.signInWithPassword({ email, password });
+      if (error) return showLogin(email, error.message);
+      localStorage.removeItem(PAID_KEY);
+      await startApp(data.session);
+    } catch (e) {
+      $('authError').textContent = 'That did not work. Please try again.';
+      $('claimBtn').disabled = false;
+    }
+  };
+}
+
 (async () => {
+  // the funnel sends buyers here with #paid=...; keep it until the account exists, in case they close the page
+  const hash = new URLSearchParams(location.hash.slice(1)).get('paid');
+  if (hash) {
+    localStorage.setItem(PAID_KEY, hash);
+    history.replaceState(null, '', location.pathname);
+  }
+  const paid = localStorage.getItem(PAID_KEY);
+  if (paid) {
+    try { return await welcome(paid); } catch (e) { /* fall through to the normal login */ }
+  }
   const { data } = await sb.auth.getSession();
   if (data.session) await startApp(data.session);
   else showAuth();
