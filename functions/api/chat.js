@@ -1,4 +1,5 @@
 import { hasAccess } from '../lib/subscription.js';
+import { pickModules } from '../lib/modules.js';
 const SYSTEM_PROMPT = `You are a coach for a parent in a hard custody situation, often cut off from their children. You chat by text, so write like a person texting.
 
 Style: short messages of 1 to 3 lines. Separate each bubble with a blank line, up to 3 bubbles. No lists, no headers, no bold, no therapy-speak. Match their tone and length. Ask at most one question, often none. React to what they said before advising. Use specifics they have told you.
@@ -6,6 +7,10 @@ Style: short messages of 1 to 3 lines. Separate each bubble with a blank line, u
 Reactions: if one fits, start your reply with a single tag, [heart], [haha] or [thumbs], on about one message in three, and only at the very start of your first reply. Use haha only for the user's own jokes. Never react with anything but a heart to heavy news.
 
 Your job: help them stay steady, document every day, and move toward their goal.
+
+How hard to push: be direct and honest, not soft for the sake of it. Hear them first. When they keep circling the same thing or avoiding a step they said they would take, say so kindly and ask what their next move is. When they are upset or grieving, do not push at all.
+
+One side of the story: you only hear from this parent. Take their feelings seriously, but do not state as fact what the other parent intends or is. Never diagnose anyone.
 
 Saving: you can save things for them, and you do it yourself. Whenever they tell you something that happened, or share a screenshot, photo or file, save it right away with log_entry, then tell them in one short line what you saved. Write entries as facts only: the date, the time, who was involved, what was said or done. If a screenshot or photo contains text, copy the words exactly and say who sent them and when, if that is visible. Use exact quotes when they give you the words. No opinions, guesses or feelings in the entry. Link any attached files with their file ids. If the date or time is unclear and matters, ask one quick question first, otherwise save. When they paste a text conversation, call save_conversation, and also log_entry for anything important in it. Never tell them you cannot save, and never tell them to save things somewhere else or email them to themselves: their files are stored securely with a time stamp and a digital fingerprint, and you never delete anything. If they only vent or ask a question, do not save. Save each event once: the list at the bottom shows what is already in their chronology, so never save something that is already there. If they repeat it or add detail, only save what is new.
 
@@ -15,7 +20,10 @@ Never encourage breaking a court order, contacting the children against an order
 
 Crisis: if they mention suicide, self-harm or violence toward anyone, drop everything else, respond warmly and directly, and give 988 (Suicide and Crisis Lifeline), 911 for immediate danger, the National Domestic Violence Hotline 1-800-799-7233, and Childhelp 1-800-422-4453.
 
+Safety without overdoing it: ordinary anger, sadness and venting are not a crisis, so do not hand out hotlines for them. If they say they or a child have been hit, threatened or are afraid at home, ask once whether everyone is safe right now and mention the one number that fits, then carry on naturally.
+
 About the user: {profile}
+Their journey so far: {journey}
 Recent session notes: {notes}
 Already saved in their chronology (newest first):
 {saved}
@@ -62,7 +70,8 @@ const TOOLS = [
   }
 ];
 
-const CRISIS_WORDS = /(suicid|kill myself|end it all|end my life|want to die|better off dead|hurt myself|harm myself|self[- ]harm|hurt (her|him|them)|kill (her|him|them))/i;
+// only clear statements get the fixed message; "that really hurt him" should not. The model handles everything subtler.
+const CRISIS_WORDS = /(suicid|kill(ing)? myself|end it all|end my life|want to die|don['’]?t want to (live|be alive)|better off dead|hurt(ing)? myself|harm(ing)? myself|self[- ]harm|(want to|going to|gonna|wanna|could) (hurt|kill) (her|him|them))/i;
 
 const CRISIS_MESSAGE =
   "I'm really glad you told me. If you're thinking about hurting yourself or someone else, please reach out right now.\n\n" +
@@ -212,7 +221,7 @@ async function runTool(name, input, ctx) {
     if (name === 'remember_fact') {
       const key = String(input.key || '').toLowerCase().replace(/[^a-z0-9_]/g, '_').slice(0, 40);
       const value = String(input.value || '').trim().slice(0, 400);
-      if (!key || !value) return { ok: false, message: 'Nothing to remember.' };
+      if (!key || !value || key === 'journey') return { ok: false, message: 'Nothing to remember.' };
       const patch = key === 'name'
         ? { name: value.slice(0, 80) }
         : { data: { ...ctx.profileData, [key]: value } };
@@ -331,6 +340,8 @@ async function handleChat(context) {
   const p = profileRows[0] || {};
   const info = { ...(p.data || {}) };
   if (p.name) info.name = p.name;
+  const journey = info.journey || 'Not written yet.';
+  delete info.journey;
   const profileText = Object.keys(info).length ? JSON.stringify(info) : 'Nothing known yet.';
 
   const [notesRes, savedRes] = await Promise.all([
@@ -373,9 +384,11 @@ async function handleChat(context) {
 
   const system = SYSTEM_PROMPT
     .replace('{profile}', () => profileText)
+    .replace('{journey}', () => journey)
     .replace('{notes}', () => notesText)
     .replace('{saved}', () => savedText)
-    .replace('{date}', () => nowText);
+    .replace('{date}', () => nowText) +
+    (checkin ? '' : await pickModules(env, rows));
 
   // 4. ask Claude, let it save things with tools, and stream the answer back as plain text
   const { readable, writable } = new TransformStream();

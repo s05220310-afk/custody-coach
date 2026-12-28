@@ -1,7 +1,18 @@
 import { hasAccess } from '../lib/subscription.js';
-const NOTE_PROMPT = `You write short private session notes that a coach reads before the next conversation with a parent in a hard custody situation.
+const NOTE_PROMPT = `You write private session notes about a parent in a custody situation. A coach reads them before the next conversation, and program administrators read them to follow progress. The parent may be a mother or a father.
 
-Write under 120 words, in plain sentences with no headings. Cover: what happened or was discussed, how the parent seemed to be feeling, anything left open, anything they said they would do, and any progress on their goals. Use only what is in the chat. Do not give advice.`;
+Write the note with exactly these headings, one or two short plain sentences under each, or "None" if there is nothing:
+Parent reported: what they said happened. Keep it as their account ("says", "reports"), not as established fact.
+Mood: how they seemed, going by what they wrote.
+Coach said: the main advice or information the coach gave.
+Parent will do: anything they said they would do.
+Progress: movement on their goal, or on things they said before they would do.
+Open: what to pick up next time.
+Safety: any mention of self-harm, violence, a child at risk or substance misuse, in their words, or "None".
+
+Then write a line with only ---, and after it the updated journey summary: under 100 words on where they started, what they want, what has changed and what is still open. Build on the previous summary and keep earlier milestones.
+
+Use only what is in the chat, the last note and the previous summary. No diagnoses, and no guesses about the other parent's motives.`;
 
 async function handleNote(context) {
   const { request, env } = context;
@@ -15,7 +26,7 @@ async function handleNote(context) {
   if (!(await hasAccess(env, sbHeaders))) return new Response('No active plan', { status: 402 });
 
   // only look at what has happened since the last note
-  const lastRes = await fetch(env.SUPABASE_URL + '/rest/v1/session_notes?select=created_at&order=created_at.desc&limit=1', { headers: sbHeaders });
+  const lastRes = await fetch(env.SUPABASE_URL + '/rest/v1/session_notes?select=note,created_at&order=created_at.desc&limit=1', { headers: sbHeaders });
   const lastRows = lastRes.ok ? await lastRes.json() : [];
   const since = lastRows[0] ? '&created_at=gt.' + encodeURIComponent(lastRows[0].created_at) : '';
   const chatUrl = (cols) => env.SUPABASE_URL + '/rest/v1/chat?select=' + cols + since + '&order=created_at.desc&limit=80';
@@ -34,6 +45,15 @@ async function handleNote(context) {
     return (r.role === 'user' ? 'Parent: ' : 'Coach: ') + text;
   }).join('\n\n');
 
+  const profUrl = env.SUPABASE_URL + '/rest/v1/profiles?id=eq.' + user.id;
+  const readProfile = async () => {
+    const r = await fetch(profUrl + '&select=data', { headers: sbHeaders });
+    return r.ok ? ((await r.json())[0] || null) : null;
+  };
+  const before = await readProfile();
+  const background = 'Previous journey summary: ' + ((before && before.data && before.data.journey) || 'None yet.') +
+    '\n\nLast note: ' + ((lastRows[0] && lastRows[0].note) || 'None.') + '\n\n';
+
   const res = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: {
@@ -43,14 +63,15 @@ async function handleNote(context) {
     },
     body: JSON.stringify({
       model: env.NOTE_MODEL || 'claude-haiku-5-5',
-      max_tokens: 400,
+      max_tokens: 700,
       system: NOTE_PROMPT,
-      messages: [{ role: 'user', content: 'Chat:\n\n' + transcript }]
+      messages: [{ role: 'user', content: background + 'Chat:\n\n' + transcript }]
     })
   });
   if (!res.ok) return json({ status: 'error' }, 502);
   const out = await res.json();
-  const note = (out.content && out.content[0] && out.content[0].text || '').trim();
+  const answer = ((out.content || []).find((c) => c.type === 'text') || {}).text || '';
+  const [note, journey] = answer.split(/^\s*---\s*$/m).map((t) => (t || '').trim());
   if (!note) return json({ status: 'skipped' });
 
   const ins = await fetch(env.SUPABASE_URL + '/rest/v1/session_notes', {
@@ -58,6 +79,15 @@ async function handleNote(context) {
     headers: { ...sbHeaders, 'Content-Type': 'application/json' },
     body: JSON.stringify({ user_id: user.id, note })
   });
+  // read the profile again so facts saved in the meantime are kept
+  const now = ins.ok && journey ? await readProfile() : null;
+  if (now) {
+    await fetch(profUrl, {
+      method: 'PATCH',
+      headers: { ...sbHeaders, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ data: { ...(now.data || {}), journey: journey.slice(0, 900) } })
+    });
+  }
   return json({ status: ins.ok ? 'saved' : 'error' }, ins.ok ? 200 : 500);
 }
 
